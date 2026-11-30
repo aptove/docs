@@ -27,12 +27,6 @@ Agent responses flow through the normal `agent_to_ws` broadcast channel:
 - **Client connected:** Response appears in the chat in real-time
 - **Client disconnected:** Response is buffered in the agent pool's overflow buffer and replayed on reconnect. Push notification is sent if configured.
 
-## Compact Memory suppression
-
-The default "Compact Memory" task's response contains `<merged_memory>` tags. This response is suppressed from reaching clients — the merged content is extracted and written directly to `MEMORY.md`. This uses the same suppression mechanism as the inline memory consolidation (`suppress_response_id` on `PooledAgent`).
-
-**Trigger:** Request ID prefix `__task_memory_compact_`.
-
 ## ACP methods touched
 
 | Method | How |
@@ -42,4 +36,4 @@ The default "Compact Memory" task's response contains `<merged_memory>` tags. Th
 
 ## Why it was added
 
-Users need the ability to schedule recurring AI tasks (daily reports, memory compaction, data checks) that run automatically even when the mobile app is not open. Aptove Router is the natural place for this since it manages the agent lifecycle and has persistent storage.
+Users need the ability to schedule recurring AI tasks (daily reports, data checks, reminders) that run automatically even when the mobile app is not open. Aptove Router is the natural place for this since it manages the agent lifecycle and has persistent storage.

@@ -78,6 +78,46 @@ Whenever Aptove Router consolidates `MEMORY.md`, it saves the previous version t
 in the same directory before overwriting. If consolidation is refused (empty result or result too
 small), the original file is left unchanged.
 
+## Automatic memory compaction with Scheduled Tasks
+
+As `MEMORY.md` grows over time it can accumulate duplicates, outdated entries, and contradictions. Rather than compacting automatically, Aptove Router lets you set this up as a **Scheduled Task** that runs at the cadence you choose.
+
+### Recommended prompt
+
+Create a task with the following prompt. It instructs the agent to read the current memory, consolidate it, and write the result back — keeping your memory clean without losing important context.
+
+```
+[SYSTEM: Memory Compaction]
+Read the current <memory> content. Consolidate, deduplicate, remove outdated entries,
+and resolve contradictions. Keep the content well-organized with clear sections.
+Respond with ONLY the cleaned content wrapped in exactly these XML tags — no other text before or after:
+
+<merged_memory>
+(consolidated content here)
+</merged_memory>
+```
+
+The agent's response is in the standard chat stream. After it replies, copy the content between `<merged_memory>` and `</merged_memory>` and replace the contents of `MEMORY.md` with it. The [memory consolidation](/aptove/advanced/memory-consolidation) feature can automate this step for you.
+
+### Suggested schedule
+
+| Cadence | When to use |
+|---------|-------------|
+| **Daily at 04:00** | Active projects with many `/memory` appends per day |
+| **Weekly on Sunday at 03:00** | Slower-moving projects or personal assistants |
+
+A daily schedule is a good default for most users. The task runs even when the mobile app is closed, so your memory stays tidy in the background.
+
+### How to create the task
+
+1. Open the Aptove mobile app and go to the **Tasks** tab (fourth tab).
+2. Tap **New Task** and give it a name like "Compact Memory".
+3. Paste the prompt above.
+4. Set the schedule (e.g. Daily at 04:00 in your local timezone).
+5. Save — the task is active immediately.
+
+See [Scheduled Tasks](/aptove/scheduled-tasks) for full instructions on creating and managing tasks from the mobile app.
+
 ## Injection behaviour at the limit
 
 If `MEMORY.md` is already over the limit when a new session starts, Aptove Router skips the injection entirely and logs a `WARN`. The session still starts; it just begins without the persistent context.
