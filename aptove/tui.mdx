@@ -29,7 +29,7 @@ For a full walkthrough of each wizard step, what happens if the agent command is
 Once Aptove Router is running, the TUI shows a three-panel layout:
 
 - **Status bar** (top) — Aptove Router health, connected clients, active transport
-- **Log panel** (center) — scrollable log stream filtered by `log_level`
+- **Log panel** (center) — scrollable log stream (INFO and above by default; DEBUG and above when DEBUG mode is on)
 - **Input bar** (bottom) — accepts slash commands
 
 ## Slash commands
@@ -43,7 +43,7 @@ Type these in the input bar while Aptove Router is running:
 | `/transport` | Change the transport |
 | `/push` | Configure push notifications |
 | `/keep-alive` | Toggle to prevent the computer to sleep |
-| `/log-level` | Change log verbosity (default: WARN) |
+| `/debug` | Toggle DEBUG mode — enables debug logs, logs AI message content, and opens the diagnostics menu |
 | `/rotate-token` | Rotate auth token (disconnects all paired devices) |
 | `/quit` | Exit Aptove |
 

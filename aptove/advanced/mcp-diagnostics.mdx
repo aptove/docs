@@ -1,0 +1,83 @@
+---
+title: "MCP Diagnostics Server Injection"
+description: "Aptove Router injects an MCP diagnostic server into session/new so the AI agent can self-diagnose connection issues, read logs, and check configuration."
+---
+
+<Warning>
+  This page documents a place where Aptove Router modifies an ACP protocol message in flight. It exists for review — the behavior may be kept, refactored, or removed based on that review.
+</Warning>
+
+## What it does
+
+Before forwarding a `session/new` message from the client to the agent, Aptove Router injects an `aptove-diagnostics` MCP server entry into the `params.mcpServers` array. The agent starts with diagnostic tools available that can read Aptove logs, configuration, and status.
+
+**Trigger:** Fires on every `session/new` forwarded to a fresh agent. Does not fire on reconnect (the cached session already has the MCP server from the original session creation).
+
+**Code location:** `core/src/bridge.rs`, `inject_aptove_mcp()` function, called in the Task 1 (WebSocket → Agent) loop when `method == "session/new"`. Also applied in `core/src/task_scheduler.rs` for synthetic `session/new` messages created by scheduled tasks.
+
+## Why it was added
+
+Users troubleshoot Aptove issues by asking the AI they're talking to from the mobile app. Without this injection, the AI has no way to read logs, check configuration, or diagnose connection problems. The user would need to manually copy-paste logs or describe errors.
+
+With the MCP server injected, the AI can actively call diagnostic tools (`aptove_get_logs`, `aptove_get_config`, `aptove_get_status`, etc.) to investigate and explain issues.
+
+## What the agent sees
+
+The client sends:
+```json
+{
+  "method": "session/new",
+  "params": {
+    "cwd": "/home/user/project",
+    "mcpServers": []
+  }
+}
+```
+
+The agent receives:
+```json
+{
+  "method": "session/new",
+  "params": {
+    "cwd": "/home/user/project",
+    "mcpServers": [
+      {
+        "type": "stdio",
+        "name": "aptove-diagnostics",
+        "command": "aptove",
+        "args": ["mcp", "--config-dir", "/home/user/.aptove/projects/home/user/project"],
+        "env": []
+      }
+    ]
+  }
+}
+```
+
+## Debug mode gating
+
+The MCP server is always injected, but tools respect `debug_mode` in `common.toml` (re-read on each tool call):
+
+| Debug OFF (default) | Debug ON (`/debug`) |
+|---|---|
+| `aptove_get_logs` returns ERROR/WARN only | Full logs including DEBUG + AI content |
+| `aptove_get_config` works normally | Same |
+| `aptove_get_status` works normally | Same |
+| `aptove_get_tasks` works normally | Same |
+| `aptove_get_agent_status` disabled | Enabled |
+| `aptove_test_push_relay` disabled | Enabled |
+| `aptove_reconnect_agent` returns instructions | Same |
+
+When a tool is disabled, it returns a message asking the user to enable `/debug` in the Aptove terminal.
+
+## Trade-offs
+
+| Concern | Detail |
+|---------|--------|
+| Silent modification | Aptove Router adds an MCP server the client did not request. The client cannot see or control it. |
+| Subprocess spawned by agent | The agent spawns `aptove mcp` as a child process. This adds a process to the system. |
+| Config file access | The MCP server reads `common.toml` and log files. Secrets are redacted before returning to the AI. |
+| Agent compatibility | Only works with agents that support `mcpServers` in `session/new`. Agents that don't will silently ignore the injected entry. |
+
+## Alternative if removed
+
+The user would need to manually configure the MCP server in their AI agent's settings (e.g., `claude_desktop_config.json`), or the iOS app would need to fetch and inject diagnostic data into prompts.

@@ -1,0 +1,61 @@
+---
+title: "Diagnostics"
+description: "Run an AI-powered diagnostic check on your Aptove setup directly from the TUI."
+---
+
+## Overview
+
+The **Run Diagnostics** action spawns a temporary AI session that reads your Aptove config, recent logs, and scheduled tasks, then returns a plain-text report explaining what it found and what (if anything) needs attention.
+
+This is the fastest way to answer questions like:
+
+- Why is push not working?
+- Is my transport configured correctly?
+- Are there any recent errors in the logs?
+
+## How to run a diagnostic
+
+1. Type `/debug` in the Aptove TUI to toggle DEBUG mode.
+2. A menu popup appears with two options. Use **Up/Down** to navigate, **Enter** to select:
+   - **Close** — dismiss and return to the main screen.
+   - **Run Diagnostics** — start the diagnostic session.
+3. The popup changes to `Running diagnostics…` while the AI processes.
+4. When the AI finishes, the popup shows the diagnostic report. Use **Up/Down** to scroll. Press **Esc** to close.
+
+<Note>
+DEBUG mode does not need to stay on after you close the popup. The `/debug` command is just the entry point for the diagnostics menu.
+</Note>
+
+## What data the AI receives
+
+Aptove collects the following data in Rust **before** spawning the AI, and embeds it directly in the prompt. The AI analyzes the data you provide — it does not make any external tool calls or network requests during the session.
+
+| Section | Contents |
+|---------|----------|
+| **Status** | Aptove version, config directory, debug mode flag, agent command, transport list, push relay configuration, log file path and size |
+| **Config** | Full contents of `common.toml` with sensitive fields (secrets, tokens) redacted |
+| **Logs** | Up to 150 most recent `WARN` and `ERROR` entries from `aptove.log`. If DEBUG mode is on, also the 50 most recent `INFO` entries. |
+| **Tasks** | List of all scheduled tasks with name, enabled state, schedule, and next run time |
+
+## What the AI reports on
+
+The AI is asked to produce a plain-text report covering:
+
+- **Overall health** — OK / Warning / Error summary
+- **Errors and warnings** — anything notable in the recent logs
+- **Configuration issues** — missing fields, misconfigured values
+- **Push relay status** — whether credentials are present and the URL is set
+- **Transport status** — which transports are enabled and their ports
+- **Recommended actions** — concrete steps to fix any issues found
+
+## Requirements
+
+- **Agent command must be configured.** The diagnostic session uses the same agent command as your regular sessions (`agent_command` in `common.toml`). If no agent command is set, the popup will show an error.
+- The agent process must be reachable (same requirements as a regular session start).
+
+## Notes
+
+- The diagnostic session is fully independent of any active Aptove sessions. It does not share the agent pool, does not affect connected clients, and does not appear in session history.
+- The AI session is killed as soon as the report is received.
+- If the AI does not respond within 60 seconds, the popup shows a timeout error. This can happen if the agent process is slow to start or the model is under high load.
+- For more log detail (including DEBUG entries and AI message content), enable DEBUG mode before running diagnostics. The collected log snippet will include INFO entries when debug mode is active.
