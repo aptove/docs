@@ -1,59 +1,112 @@
 ---
-title: "Session Resumption — Initialize and Session Intercept"
-description: "On reconnect, Aptove Router intercepts initialize and session requests and replies with cached responses, bypassing the agent."
+title: "Session Resumption"
+description: "On reconnect, Aptove Router intercepts initialize and session requests to preserve agent state across temporary disconnects, while forwarding thread-switching requests to the agent."
 ---
 
-<Warning>
-  This page documents a place where Aptove Router intercepts ACP protocol messages and synthesizes responses. It exists for review — the behavior may be kept, refactored, or removed based on that review.
-</Warning>
+## Overview
 
-## What it does
+When a mobile client temporarily loses its connection (network switch, app backgrounding, device sleep), Aptove Router keeps the agent process alive and buffers any messages the agent produces while the client is away. On reconnect, Aptove Router intercepts the client's ACP handshake and replays the buffered messages — the agent never knows a disconnect happened.
 
-When a client reconnects to an Aptove Router instance that still has a live agent process in its pool, Aptove Router intercepts two ACP messages and replies with cached responses — the agent never sees either message:
-
-1. **`initialize`** — Aptove Router intercepts the client's `initialize` request and replies with the response that was cached from the first connection.
-2. **`session/new` / `session/load` / `session/resume`** — Aptove Router intercepts the session request and replies with the cached session response, injecting the original session ID so the agent is unaware a reconnect happened.
+This only applies to **reconnects to the same session**. When the client switches threads (sending `session/new` or `session/load` with a different session ID), Aptove Router forwards the request to the agent so the thread switch takes effect.
 
 **Code location:**
-- Trigger logic: `core/src/bridge.rs` ~lines 1034–1069
-- Session intercept implementation: `core/src/bridge.rs` ~lines 1818–1950
-- Initialize intercept implementation: `core/src/bridge.rs` ~lines 1954–2013
-- Pool caching: `core/src/agent_pool.rs` ~lines 354–389
+- Reconnect orchestration: `core/src/bridge.rs` ~lines 1265–1329
+- Session intercept: `core/src/bridge.rs` → `handle_create_session_intercept()`
+- Initialize intercept: `core/src/bridge.rs` → `handle_initialize_intercept()`
+- Pool caching: `core/src/agent_pool.rs` → `cached_init_response`, `cached_session_response`
 
-## Why it was added
+## When interception triggers
 
-Keeps agent processes alive across temporary client disconnects — network switches, app backgrounding, device sleep. Without this, every reconnect would spawn a fresh agent and lose the entire conversation history.
+Interception only happens when **both** conditions are true:
 
-## Connection flow comparison
+1. **`was_reused == true`** — the client connected to a pooled agent that was already running (not a fresh spawn).
+2. **A cached session response exists** — the agent's original session response was captured on the first connection.
 
-**Without session resumption:**
+If either condition is false, the request flows through to the agent normally.
+
+## Multi-session-aware interception
+
+Aptove Router compares the **requested session ID** against the **cached session ID** to decide whether to intercept or forward:
+
+| Client sends | Cached session matches? | Action | Reason |
+|---|---|---|---|
+| `session/load {sessionId: "abc"}` | Cached session is `"abc"` | **Intercept** — return cached response | Same session, reconnect scenario |
+| `session/load {sessionId: "xyz"}` | Cached session is `"abc"` | **Forward to agent** | Different session, thread switch |
+| `session/new` | Any | **Forward to agent** | Explicit new session request |
+| `session/resume` | Same session | **Intercept** — return cached response | V2 resume of same session |
+
+This ensures that:
+- **Reconnects** (same session) are instant — no agent round-trip, no state loss.
+- **Thread switches** (`session/load` with a different ID, `session/new`) reach the agent so it can load or create the requested session.
+
+### Session ID extraction
+
+The cached session ID is extracted from the stored response via `extract_session_id_from_response()`, which reads `result.sessionId` from the cached JSON-RPC response. The requested session ID is read from the incoming request's `params.sessionId`.
+
+## Connection flow
+
+### Reconnect (same session)
+
 ```
-RECONNECT
-Client ──initialize──► Aptove Router ──initialize──► Agent (re-initializes, state lost)
-Client ──session/new──► Aptove Router ──session/new──► Agent (new session, history gone)
+Client disconnects (network loss / app background)
+Agent continues running, messages buffered by Aptove Router
+
+Client reconnects
+Client ──initialize──► Aptove Router (intercepts, returns cached init response)
+Client ──session/load {sessionId: "abc"}──► Aptove Router
+    Cached session is "abc" → match → intercept
+    Returns cached session response
+    Replays buffered messages
+    Sends bridge/bufferReplayComplete
+    Agent process untouched — still holds conversation state
 ```
 
-**With session resumption:**
+### Thread switch (different session)
+
 ```
-RECONNECT
-Client ──initialize──► Aptove Router (intercepts, replies with cached init response)
-Client ──session/load──► Aptove Router (intercepts, replies with cached session ID)
-                         ↓
-                    Agent process untouched — still holds conversation state
+Client is on session "abc", user taps a different thread
+
+Client ──session/load {sessionId: "xyz"}──► Aptove Router
+    Cached session is "abc" → no match → forward to agent
+    ──session/load {sessionId: "xyz"}──► Agent
+    Agent loads session "xyz" and responds
+    Aptove Router updates cached session to "xyz"
 ```
+
+### New thread
+
+```
+User taps "+ New Thread"
+
+Client ──session/new──► Aptove Router
+    session/new always forwarded → forward to agent
+    ──session/new──► Agent
+    Agent creates new session "def" and responds
+    Aptove Router updates cached session to "def"
+```
+
+## Initialize intercept
+
+The `initialize` request is always intercepted on reconnect (regardless of session matching). This is safe because `initialize` is stateless — it only exchanges protocol version and capabilities. Intercepting it avoids re-initializing the agent and potentially resetting its internal state.
+
+## Buffer replay
+
+After the session handshake completes (whether intercepted or forwarded), Aptove Router replays any messages that the agent produced while the client was disconnected. After replay, it sends `bridge/bufferReplayComplete` so the client knows all buffered content has been delivered.
 
 ## Cache invalidation
 
-Aptove Router detects `"Session not found"` errors in agent responses and clears the cached session response via `pool.clear_session_response()`. This prevents replaying a stale session ID after the agent has restarted.
+When the agent responds with a session-not-found error (to `session/load`, `session/prompt`, or any
+other request), Aptove Router clears the cached session response via `pool.clear_session_response()`.
+This prevents replaying a stale session ID after the agent has restarted.
 
-## Trade-offs
+Detection is protocol-level: Aptove Router checks for JSON-RPC error code `-32602` with a `sessionId`
+field in the error data, or a message/data string that mentions a missing session. This handles both
+`"Session not found"` and `"Session {UUID} not found"` formats.
 
-| Concern | Detail |
-|---------|--------|
-| Aptove Router speaks for the agent | Aptove Router fabricates responses the agent did not produce. |
-| Stale cache window | Between agent restart and the next `session/load` error, there is a brief window where the client receives a false "session resumed" response and sends messages to an agent that no longer holds the session. |
-| Agent restart not detected proactively | The cache is only invalidated reactively (on error), not proactively. |
+When a forwarded `session/new` or `session/load` succeeds, the new response replaces the cached session response so future reconnects use the updated session.
 
-## Alternative if removed
+## Memory injection interaction
 
-Every reconnect starts a fresh agent and session. No conversation history is preserved across disconnects. Alternatively, a proper ACP session-token exchange between client and agent (without Aptove Router interception) could achieve the same result with the agent's explicit participation.
+Memory injection (see [memory-injection](/aptove/advanced/memory-injection)) is skipped when the session was resumed via interception (`session/load` with matching session — memory is already in the agent's context). It is re-applied when:
+- The client sent `session/new` (explicit reset, forwarded to agent)
+- The client sent `session/load` with a different session ID (thread switch, forwarded to agent)

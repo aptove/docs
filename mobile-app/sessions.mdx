@@ -15,7 +15,12 @@ On reconnect:
 2. If supported, it passes the existing session ID to the connection request.
 3. Aptove Router loads the session and the conversation continues where it left off.
 4. If loading fails — for example because the session expired or the agent was restarted — the
-   app falls back to a new session automatically. No action is needed from you.
+   app falls back to a new session automatically and injects recent conversation history (up to
+   the last ~8,000 characters of messages) so the AI retains context. No action is needed from you.
+
+If a session is lost mid-conversation (for example, the agent restarts while you are chatting),
+the app detects the error transparently, creates a new session, injects conversation history, and
+retries your message — you will see the AI's response as if nothing happened.
 
 ## Session status indicators
 
