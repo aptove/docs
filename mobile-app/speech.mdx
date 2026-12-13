@@ -1,0 +1,95 @@
+---
+title: "Text-to-Speech"
+description: "Have agent responses read aloud using iOS text-to-speech. Voice selection is filtered by your chosen voice language."
+---
+
+## Overview
+
+Aptove can read agent responses aloud using iOS's built-in text-to-speech (TTS) engine. No subscription or external service is required — synthesis runs entirely on-device using `AVSpeechSynthesizer`.
+
+When enabled, a speaker button appears on agent message bubbles. Tap it to hear the response read aloud. Tap again or navigate away to stop playback.
+
+## Enabling text-to-speech
+
+1. Open **Settings** (gear icon on the home screen)
+2. Toggle on **Read Aloud**
+3. Optionally tap **Voice** to choose a specific TTS voice
+
+When disabled, the speaker button is hidden from message bubbles.
+
+## Choosing a voice
+
+After enabling TTS, tap **Settings → Voice** to open the voice picker. The list shows iOS voices available on your device, sorted by quality and then alphabetically.
+
+### How voice language filters the list
+
+The voice picker is filtered by your **Voice Language** setting (the same setting used for speech recognition — see [Voice Input](/mobile-app/voice-input#selecting-a-voice-language)).
+
+For example, if your voice language is set to **English**, only English voices appear (American, British, Australian, etc.). If set to **Turkish**, only Turkish voices appear. This keeps the list relevant — iOS ships dozens of voices across all languages, and showing them all would make selection unwieldy.
+
+If no voices match the selected language (rare — typically only on very old devices), the picker falls back to showing all available voices.
+
+**To change which voices appear:**
+
+1. Go to **Settings → Voice Language**
+2. Select the language you want
+3. Return to **Settings → Voice** — the list now shows voices for that language
+
+<Note>
+  Changing the voice language affects both speech recognition (dictation) and the TTS voice list. If you dictate in English but want responses read in a different language, you will need to switch the voice language setting each time.
+</Note>
+
+### Voice quality tiers
+
+iOS provides voices at three quality levels. All tiers are **free** — higher-quality voices simply need to be downloaded since they are not pre-installed (to save device storage).
+
+| Quality | Label in picker | Pre-installed | Download size | Availability |
+|---------|----------------|---------------|---------------|-------------|
+| Premium | **Premium** | No | ~300-500 MB | iOS 17+, select languages (English, Japanese, etc.) |
+| Enhanced | **Enhanced** | No | ~100-150 MB | Most languages |
+| Default | *(no label)* | Yes | — | All languages |
+
+Voices are sorted with the highest quality first, so the best-sounding option is always at the top of the list. If you haven't chosen a specific voice, Aptove automatically uses the highest-quality voice available on your device for the selected language.
+
+### Downloading better voices
+
+The Default voices that come pre-installed are compact and can sound robotic. For a more natural sound, download an Enhanced or Premium voice:
+
+<Steps>
+  <Step title="Open iOS Settings">
+    Go to **Settings → Accessibility → Spoken Content → Voices**.
+  </Step>
+  <Step title="Select a language">
+    Tap the language you use for TTS in Aptove (e.g. English, Turkish).
+  </Step>
+  <Step title="Preview and download">
+    Tap a voice name to hear a preview. Tap the download icon next to any Enhanced or Premium voice to install it. The download happens in the background — you can leave Settings while it completes.
+  </Step>
+  <Step title="Use in Aptove">
+    Once downloaded, the voice appears automatically in Aptove's voice picker (**Settings → Voice**). If you haven't selected a specific voice, Aptove will start using the new higher-quality voice automatically.
+  </Step>
+</Steps>
+
+<Note>
+  There is no way for apps to trigger voice downloads — this must be done through iOS Settings. This is an Apple platform limitation, not an Aptove restriction.
+</Note>
+
+## Playback behaviour
+
+- **Interruption** — starting a new TTS playback automatically stops any in-progress speech
+- **Audio ducking** — other audio (music, podcasts) is ducked while TTS plays and resumes when it finishes
+- **Background** — TTS stops when the app enters the background
+
+## Troubleshooting
+
+**No speaker button on messages**
+Check that **Read Aloud** is enabled in Settings.
+
+**Voice sounds robotic**
+You are likely using the default-quality voice. Install an Enhanced or Premium voice for your language in iOS Settings → Accessibility → Spoken Content → Voices.
+
+**Voice picker shows unexpected languages**
+The picker is filtered by your Voice Language setting. Go to **Settings → Voice Language** and confirm it is set to the language you expect.
+
+**No voices appear in the picker**
+Your device may not have any TTS voices installed for the selected language. Change the voice language to one with available voices, or install voices via iOS Settings → Accessibility → Spoken Content → Voices.
