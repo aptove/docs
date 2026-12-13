@@ -60,7 +60,11 @@ Starred messages are stored on-device and persist across app restarts.
 
 ## Biometric lock
 
-Protect the app with Face ID, Touch ID, or your device passcode. When enabled, the app locks every time it goes to the background and requires authentication before you can see any content.
+Protect the app with Face ID, Touch ID, or your device passcode. The app locks in three situations:
+
+1. **Cold start** — every time the app is launched (or relaunched after being terminated by the system), you must authenticate before seeing any content.
+2. **Grace-period re-lock** — if the app has been in the background for **30 minutes or more**, returning to the app requires authentication. Switching away briefly (e.g. to check a notification or reply to a message) does not trigger a lock.
+3. **Disabling biometrics** — turning the toggle off requires authentication first, preventing someone with temporary access to an unlocked phone from silently disabling the feature.
 
 **Enabling:**
 
@@ -68,11 +72,11 @@ Go to **Settings → Security → Biometric Lock** and toggle it on. The app imm
 
 **Unlocking:**
 
-After the splash screen on cold launch, or whenever you return from the background, the system Face ID / Touch ID prompt appears automatically. If the prompt is dismissed, tap **Try Again** to retry. You can also fall back to your device passcode.
+The system Face ID / Touch ID prompt appears automatically when a lock is triggered. If the prompt is dismissed, tap **Try Again** to retry. You can also fall back to your device passcode.
 
 **Disabling:**
 
-Toggle off **Biometric Lock** in Settings. The app will no longer lock on background.
+Toggle off **Biometric Lock** in Settings. You will be prompted to authenticate before the setting is changed. If you cancel or authentication fails, the toggle stays on.
 
 ---
 
@@ -80,7 +84,7 @@ Toggle off **Biometric Lock** in Settings. The app will no longer lock on backgr
 
 Access settings from the gear icon on the home screen:
 
-- **Security** — enable Biometric Lock (Face ID / Touch ID with passcode fallback)
+- **Security** — enable Biometric Lock (Face ID / Touch ID with passcode fallback; locks on cold start and after 30 minutes in background)
 - **Appearance** — light / dark / system theme
 - **Agent configuration** — edit the name and icon for any paired agent
 - **Verbose Messages** — when enabled (default), the chat shows the agent's internal reasoning steps and tool output alongside normal responses. Turn it off for a cleaner view that shows only the final responses and permission prompts.
