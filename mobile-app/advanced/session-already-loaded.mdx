@@ -1,0 +1,105 @@
+---
+title: "Session Already Loaded"
+description: "How the mobile app handles ACP agents that reject session/load for an already-active session."
+---
+
+## The Problem
+
+When the mobile app reconnects to an ACP agent (after a network switch, app backgrounding, or device sleep), it sends a `session/load` request with the previously stored session ID. Some agents — notably GitHub Copilot — reject this with a JSON-RPC error:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "req-123",
+  "error": {
+    "code": -32602,
+    "message": "Session abc-def-123 is already loaded"
+  }
+}
+```
+
+The agent considers the session valid and already active, but rejects the duplicate load. Without special handling, the app treats this as a failure, falls back to `session/new`, and the resulting race condition can kill the WebSocket transport — triggering a reconnect loop that causes the connection indicator to flicker green/gray every 2 seconds.
+
+## Why This Happens
+
+The sequence that leads to the reconnect loop:
+
+```
+1. App connects to Aptove Router, session "abc" is loaded on the agent
+2. Aptove Router caches the session response for "abc"
+3. Something invalidates the cache (e.g., a prior "Session not found" error)
+4. App reconnects, sends session/load for "abc"
+5. Aptove Router has no cached session — forwards to agent
+6. Agent says "Session abc is already loaded" (error -32602)
+7. App treats it as failure, falls back to session/new
+8. Transport dies before session/new completes
+9. App retries → same sequence → reconnect loop
+```
+
+This is specific to agents that treat `session/load` as non-idempotent. Agents that make `session/load` idempotent (returning success when the session is already active) do not trigger this issue.
+
+## The Fix
+
+The mobile app detects this specific error and treats it as a successful session resume.
+
+### Detection
+
+`ACPClientWrapper.isSessionAlreadyLoadedError(_:sessionId:)` checks:
+
+1. The error is a `ProtocolError.jsonRpcError` with code `-32602` (JSON-RPC "Invalid params")
+2. The error message contains the session ID the app tried to load
+
+The session ID check ensures the agent recognizes our specific session — not a generic parameter validation error.
+
+### Handling
+
+In the `session/load` (V1) and `session/resume` (V2) catch blocks within `performNegotiatedConnect()`:
+
+```
+session/load fails with error
+  → isSessionAlreadyLoadedError? → YES → treat as success (session IS loaded)
+  → isSessionAlreadyLoadedError? → NO  → fall through to session/new
+```
+
+When treated as success:
+- `currentSessionId` is set to the requested session ID
+- `sessionLoaded = true` — skips the `session/new` fallback
+- `sessionWasResumed = true` — tells the app this is a reconnect, not a fresh session
+
+## ACP Protocol Context
+
+Error code `-32602` is **not** ACP-specific — it is the standard JSON-RPC 2.0 "Invalid params" code. ACP does not define dedicated error codes for session state conflicts like "already loaded" or "not found." Both conditions reuse `-32602` with different human-readable messages.
+
+This means the detection relies on the error message content, which is agent-specific and not guaranteed by the protocol. The session ID match provides a structural check that is more reliable than matching keywords like "already loaded."
+
+### Ecosystem approaches
+
+Different projects in the ACP ecosystem have addressed this issue:
+
+| Project | Approach |
+|---------|----------|
+| **Aptove iOS** (this app) | Client-side: match error code + session ID in message |
+| **Raven** ([PR #872](https://github.com/EverMind-AI/Raven/pull/872)) | Client-side: match code `-32602` + "already loaded" string |
+| **mare** ([PR #386](https://github.com/signalridge/mare/pull/386)) | Agent-side: structured `busy: true` field in error data |
+| **claude-agent-acp** ([PR #1199](https://github.com/agentclientprotocol/claude-agent-acp/pull/1199)) | Agent-side: made `session/load` idempotent (returns success for already-loaded sessions) |
+
+The ideal long-term solution is for agents to make `session/load` idempotent — returning success when the requested session is already active. The client-side workaround ensures compatibility with agents that have not adopted this behavior.
+
+## Context Injection on Session Fallback
+
+When `session/load` genuinely fails (the session no longer exists on the agent), the app falls back to `session/new` and creates a fresh session. If the thread had previous messages, the app sets `needsContextInjection = true` on the client. On the next user prompt, `ChatViewModel.buildConversationContext()` prepends the conversation history (up to ~8000 characters) as an extra content block in the prompt payload.
+
+This is invisible to the user:
+- The user's chat bubble shows only what they typed
+- The conversation history is embedded in the ACP prompt content, not displayed in the UI
+- The flag is cleared after the first prompt, so only one message carries the history
+- The AI receives the context and can continue the conversation seamlessly
+
+```
+User sees:          "Can you continue with the refactor?"
+Prompt payload:     [Previous conversation]
+                    User: Can you help me refactor the auth module?
+                    Assistant: Sure, I'll start with...
+                    [End of previous conversation — continue from where we left off]
+                    Can you continue with the refactor?
+```

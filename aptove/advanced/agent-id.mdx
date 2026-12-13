@@ -58,7 +58,6 @@ All `bridge/*` notifications Aptove Router sends include a `bridgeAgentId` field
 | `bridge/requestPushToken` | After handshake, if push relay is configured | `bridgeAgentId` |
 | `bridge/bufferReplayComplete` | After reconnect, once all buffered messages are sent | `bridgeAgentId`, `count` |
 | `bridge/memoryLimitReached` | When `MEMORY.md` hits its size limit | `bridgeAgentId`, `currentBytes`, `limitBytes`, `message` |
-| `bridge/remoteUserMessage` | When another device sends a prompt (multi-device sync) | `bridgeAgentId`, `senderId`, `content` |
 
 ---
 

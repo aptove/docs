@@ -3,13 +3,13 @@ title: "Sessions"
 description: "How Aptove Router keeps agent processes alive across disconnections and seamlessly resumes conversations."
 ---
 
-Aptove Router supports persistent sessions via an agent pool. Agent processes remain alive during temporary disconnections — such as network switches, app backgrounding, or device sleep — enabling seamless session resumption without losing conversation context.
+Aptove Router supports persistent sessions via an agent manager. The agent process remains alive during temporary disconnections — such as network switches, app backgrounding, or device sleep — enabling seamless session resumption without losing conversation context.
 
-The agent pool is always active. No configuration is required.
+The agent manager is always active. No configuration is required.
 
 ## Overview
 
-When a client disconnects, Aptove Router keeps the agent process alive in a pool keyed by the client's authentication token. When the same client reconnects, Aptove Router reattaches to the existing agent process instead of spawning a new one. Idle agents are automatically reaped after 30 minutes.
+When a client disconnects, Aptove Router keeps the agent process alive. When the same client reconnects, Aptove Router reattaches to the existing agent process instead of spawning a new one. The idle agent is automatically terminated after 30 minutes.
 
 ## How It Works
 
@@ -23,7 +23,7 @@ When a client disconnects, Aptove Router keeps the agent process alive in a pool
 
 2. CLIENT DISCONNECTS
    Client ──closes──► Aptove Router marks agent as "idle"
-                      Agent process stays alive in pool
+                      Agent process stays alive
                       Aptove Router buffers agent output
 
 3. CLIENT RECONNECTS
@@ -37,26 +37,24 @@ When a client disconnects, Aptove Router keeps the agent process alive in a pool
    Aptove Router terminates the idle agent process
 ```
 
-### Agent Pool Architecture
+### Agent Manager Architecture
+
+Each Aptove Router instance has a single auth token and manages one agent process. The agent manager keeps the process alive across client disconnections.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                         AGENT POOL                              │
-│                                                                 │
-│  ┌───────────────────────────────────────────────────────────┐  │
-│  │  token_abc123 → Agent Process [status: connected]        │   │
-│  │                 PID: 4821                                 │  │
-│  │                 cached_init: ✓                            │  │
-│  ├───────────────────────────────────────────────────────────┤  │
-│  │  token_def456 → Agent Process [status: idle 5m]          │   │
-│  │                 PID: 4835                                 │  │
-│  │                 cached_init: ✓                            │  │
-│  └───────────────────────────────────────────────────────────┘  │
-│                                                                 │
-│  Reaper task: runs every 60s, terminates agents idle beyond     │
-│               idle_timeout (default: 30 min)                    │
-│                                                                 │
-│  Limits: max_agents (default 10)                                │
+│                       AGENT MANAGER                              │
+│                                                                  │
+│  auth_token → Agent Process [status: connected]                  │
+│               PID: 4821                                          │
+│               cached_init: ✓                                     │
+│               devices: iPhone (5m), Mac (connected)              │
+│               per-device buffers: iPhone → 42 msgs queued        │
+│                                                                  │
+│  Reaper task: runs every 60s, terminates agent if idle beyond    │
+│               idle_timeout (default: 30 min)                     │
+│                                                                  │
+│  Limits: max_devices_per_agent (default 3, configurable)         │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -69,7 +67,7 @@ Aptove Router solves this with **initialize interception**:
 **First connection (agent is new):**
 1. Client sends `initialize` → Aptove Router forwards it to the agent
 2. Agent responds with its capabilities, server info, and agent info
-3. Aptove Router captures and caches this response in the agent pool
+3. Aptove Router captures and caches this response in the agent manager
 4. Aptove Router forwards the response to the client
 
 **Subsequent connections (agent is reused):**
@@ -91,22 +89,83 @@ This ensures the agent process continues exactly where it left off, with full co
 
 ### Message Buffering
 
-When a client is disconnected, Aptove Router buffers any output the agent produces (up to `max_buffer_size` messages). When the client reconnects, buffered messages are replayed in order before live streaming resumes.
+Aptove Router maintains **per-device message buffers**. Each connected device is identified by a persistent `X-Client-Id` header (a UUID stored in iOS UserDefaults). When a WebSocket send fails for a specific device, the message is buffered for that device. When that device reconnects, only its own buffered messages are replayed.
+
+When **all** devices are disconnected (zero broadcast subscribers), agent output goes into a shared **overflow buffer**. On the first device's reconnect, the overflow is distributed into all known device buffers so no messages are lost.
+
+#### What is a "message"?
+
+A message is **one line of agent stdout** — a single JSON-RPC message as a `String`. The agent writes one JSON-RPC message per line to stdout, and Aptove Router reads each line as one buffered message. Typical sizes:
+
+- **Streaming chunks** (`session/update` with a text delta): 200–500 bytes
+- **Full prompt responses** (JSON-RPC result): 1–5 KB
+- **Large tool results** (e.g. file contents, search results): up to 100 KB+
 
 <Note>
-The buffer holds at most **10 000 messages** per agent. Output produced beyond that limit is dropped. For long-running autonomous tasks, reconnect before the buffer fills to avoid missing messages. Idle agents are also stopped after **30 minutes** — reconnecting after that starts a fresh session rather than resuming the existing one.
+Each device buffer holds at most **10,000 messages**. The number of device buffers matches `max_devices_per_agent` (default **3**). Output produced beyond the per-device cap is dropped. Idle agents are stopped after **30 minutes** — reconnecting after that starts a fresh session rather than resuming the existing one.
 </Note>
+
+## Multi-Client Connections
+
+Multiple clients (e.g. an iPhone and a Mac app) can connect to the same Aptove Router instance simultaneously using the same authentication token.
+
+### Shared Agent Process
+
+All clients sharing a token connect to the **same agent process**. There is one agent process per token — not one per client. This means:
+
+- All clients share the same `stdin` pipe to the agent (messages from any client are forwarded to the same agent)
+- The agent's `stdout` is delivered via a **broadcast channel** — every connected client receives every message the agent produces, regardless of which client triggered the response
+
+### Session Awareness
+
+Although Aptove Router broadcasts all agent output to all connected clients, ACP sessions provide logical separation:
+
+- Each client can operate on a **different thread** (session). Client A may be on session `"abc"` while Client B is on session `"def"`.
+- The agent maintains separate session state internally — prompts include a `sessionId` and responses are scoped to that session.
+- **Aptove Router does not filter agent output by session ID.** It forwards all agent messages to all connected clients.
+- **Clients are responsible for session filtering.** The iOS app filters at two levels: JSON-RPC request/response ID matching ensures prompt responses only resolve on the client that sent the request; additionally, `session/update` notifications are filtered by `sessionId` — notifications for a different session are silently dropped.
+
+### What This Means in Practice
+
+| Scenario | Behavior |
+|----------|----------|
+| Client A sends a prompt | The JSON-RPC response is matched by request ID — only Client A's pending continuation resolves |
+| Agent streams `session/update` notifications | All connected clients receive the notification over WebSocket |
+| Client B is idle while Client A chats | Client B receives the raw WebSocket messages but has no active prompt handler, so streaming chunks are effectively ignored |
+| Both clients send prompts simultaneously | Both prompts go to the same agent stdin; responses are matched by JSON-RPC request ID |
+
+### Connection Limits
+
+| Limit | Default | Scope |
+|-------|---------|-------|
+| Max devices per agent | 3 | `max_devices_per_agent` in `common.toml` |
+| Max concurrent connections per IP | max_devices + 5 | Rate limiter (auto-derived) |
+| Max connection attempts per minute per IP | 30 | Rate limiter |
+| Max agent processes | 1 | One agent per Aptove Router instance |
+
+The rate limiter allows up to 5 concurrent connections per IP — higher than the 3-device cap — to provide headroom for reconnection attempts. The device cap is enforced after the WebSocket connection is established.
+
+### Device Cap and Eviction
+
+Aptove Router enforces a maximum number of devices connected simultaneously to the same agent (default: **3**, configurable via `max_devices_per_agent` in `common.toml`). When the cap is reached and a new device connects (e.g. by scanning the QR code), the oldest connected device is evicted — its WebSocket connection is closed. The evicted device can reconnect, but that will evict another device if the cap is still reached.
+
+The rate limiter automatically adjusts to `max_devices_per_agent + 5` concurrent connections per IP, providing headroom for reconnection attempts.
+
+### Stale Connection Eviction
+
+Aptove Router tracks connected clients by their `deviceClientId` (sent as `X-Client-Id` header). When a device reconnects, Aptove Router evicts the previous connection for that device ID by sending a close signal. This prevents the same device from having duplicate connections that would cause duplicate messages.
 
 ## Configuration
 
-The pool runs with the following defaults (defined in `PoolConfig`):
+The agent manager runs with the following defaults (defined in `AgentManagerConfig`):
 
 | Setting | Default | Description |
 |---------|---------|-------------|
 | Idle timeout | 30 minutes | How long idle agents stay alive after disconnect |
-| Max agents | 10 | Maximum concurrent agent processes in the pool |
+| Max agents | 1 | One agent process per Aptove Router instance |
 | Buffer messages | on | Buffer agent output while client is disconnected |
-| Max buffer size | 10,000 messages | Maximum messages buffered per agent |
+| Max buffer size | 10,000 messages | Maximum messages buffered per device |
+| Max devices per agent | 3 | Maximum devices connected simultaneously (`max_devices_per_agent` in `common.toml`) |
 | Reaper interval | 60 seconds | How often the background reaper checks for idle agents |
 
 ## Mobile App Reconnection Flow
@@ -137,18 +196,32 @@ The following describes how the iOS Aptove app works with persistent sessions:
 
 | Component | Preserved? | How |
 |-----------|-----------|-----|
-| Agent process | Yes | Aptove Router keeps it alive in the pool |
+| Agent process | Yes | Aptove Router keeps it alive across disconnections |
 | Conversation history | Yes | Agent process retains in-memory state |
 | Session ID | Yes | Mobile app stores and resubmits it |
 | Agent capabilities | Yes | Aptove Router caches and replays `initialize` response |
 | Auth token | Yes | Stored in iOS Keychain, sent on reconnect |
 | WebSocket connection | No | New TCP/TLS connection established each time |
 
+## State Management
+
+All session state is **in-memory only**:
+
+- Agent manager (running process, cached responses, device buffers)
+- Connected clients map (device IDs, eviction signals)
+- Per-device message buffers
+
+When Aptove Router restarts, all state is lost. Connected apps detect the WebSocket close, reconnect with their stored auth token, and a new agent process is spawned. The app falls back from `session/load` to `session/new` when the agent reports the session is unknown.
+
 ## Security
 
 ### Token-Based Session Routing
 
-Agent processes are keyed by the client's authentication token. A valid token is required to reconnect to an existing session. Each token maps to exactly one agent process — there is no cross-session access.
+Agent processes are keyed by the client's authentication token. A valid token is required to reconnect to an existing session. All devices paired via QR code receive the same auth token, so they share one agent process. Different tokens always map to different agent processes — there is no cross-token access.
+
+<Warning>
+Multiple clients sharing the same token connect to the same agent process and receive all agent output via broadcast. Session-level isolation depends on client-side filtering (JSON-RPC request/response ID matching and `sessionId` checks on `session/update` notifications). Aptove Router does not enforce session boundaries between clients on the same token.
+</Warning>
 
 ### Idle Timeout
 

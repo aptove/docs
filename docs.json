@@ -91,7 +91,13 @@
               "mobile-app/permissions",
               "mobile-app/voice-input",
               "mobile-app/speech",
-              "mobile-app/tasks"
+              "mobile-app/tasks",
+              {
+                "group": "Advanced",
+                "pages": [
+                  "mobile-app/advanced/session-already-loaded"
+                ]
+              }
             ]
           },
           {

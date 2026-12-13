@@ -385,13 +385,13 @@ aptove/core/src/
 ├── runner.rs         Reads [push_relay] config, constructs PushRelayClient,
 │                     sets relay_url on PairingManager
 │
-├── agent_pool.rs     Intercepts bridge/registerPushToken and
+├── agent_manager.rs  Intercepts bridge/registerPushToken and
 │                     bridge/unregisterPushToken WebSocket notifications
 │
 ├── pairing.rs        PairingResponse.relay_url → JSON "pushRelayUrl"
 │                     PairingManager.with_relay_url()
 │
-└── agent_pool.rs     buffer_messages: true, max_buffer_size: 10_000
+└── agent_manager.rs  buffer_messages: true, max_buffer_size: 10_000
 ```
 
 ## Testing

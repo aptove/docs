@@ -13,7 +13,7 @@ This only applies to **reconnects to the same session**. When the client switche
 - Reconnect orchestration: `core/src/bridge.rs` ~lines 1265–1329
 - Session intercept: `core/src/bridge.rs` → `handle_create_session_intercept()`
 - Initialize intercept: `core/src/bridge.rs` → `handle_initialize_intercept()`
-- Pool caching: `core/src/agent_pool.rs` → `cached_init_response`, `cached_session_response`
+- Agent manager caching: `core/src/agent_manager.rs` → `cached_init_response`, `cached_session_response`
 
 ## When interception triggers
 
