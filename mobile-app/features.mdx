@@ -60,11 +60,10 @@ Starred messages are stored on-device and persist across app restarts.
 
 ## Biometric lock
 
-Protect the app with Face ID, Touch ID, or your device passcode. The app locks in three situations:
+Protect the app with Face ID, Touch ID, or your device passcode. The app locks in two situations:
 
-1. **Cold start** — every time the app is launched (or relaunched after being terminated by the system), you must authenticate before seeing any content.
-2. **Grace-period re-lock** — if the app has been in the background for **30 minutes or more**, returning to the app requires authentication. Switching away briefly (e.g. to check a notification or reply to a message) does not trigger a lock.
-3. **Disabling biometrics** — turning the toggle off requires authentication first, preventing someone with temporary access to an unlocked phone from silently disabling the feature.
+1. **Cold start** — every time the app is launched (or relaunched after being terminated by the system), you must authenticate before seeing any content. Returning from the background does not trigger a lock.
+2. **Disabling biometrics** — turning the toggle off requires authentication first, preventing someone with temporary access to an unlocked phone from silently disabling the feature.
 
 **Enabling:**
 
@@ -84,7 +83,7 @@ Toggle off **Biometric Lock** in Settings. You will be prompted to authenticate 
 
 Access settings from the gear icon on the home screen:
 
-- **Security** — enable Biometric Lock (Face ID / Touch ID with passcode fallback; locks on cold start and after 30 minutes in background)
+- **Security** — enable Biometric Lock (Face ID / Touch ID with passcode fallback; locks on cold start only)
 - **Appearance** — light / dark / system theme
 - **Agent configuration** — edit the name and icon for any paired agent
-- **Verbose Messages** — when enabled (default), the chat shows the agent's internal reasoning steps and tool output alongside normal responses. Turn it off for a cleaner view that shows only the final responses and permission prompts.
+- **Verbose Messages** — when enabled, the chat shows the agent's internal reasoning steps and tool output alongside normal responses. Off by default for a cleaner view that shows only the final responses and permission prompts.
