@@ -1,13 +1,13 @@
 ---
 title: "Voice Input"
-description: "Dictate messages using iOS speech recognition. The transcript is placed in the input field for review before sending."
+description: "Dictate messages using iOS speech recognition, with optional AI correction for improved accuracy."
 ---
 
 ## Overview
 
 The Aptove app lets you dictate messages using your device's built-in speech recognition. On supported devices and languages, recognition runs on-device via iOS's Speech framework. On devices where on-device recognition is unavailable for the selected language, iOS may use Apple's speech servers.
 
-The transcript is placed directly in the input field for your review. Edit if needed, then tap **Send**.
+By default, the raw transcript is sent to your connected AI agent for correction (grammar, punctuation, transcription errors) before being placed in the input field. This can be toggled off in Settings.
 
 ## How to use voice input
 
@@ -23,17 +23,38 @@ The transcript is placed directly in the input field for your review. Edit if ne
   </Step>
 </Steps>
 
+## AI correction
+
+By default, Aptove sends the raw speech transcript to your connected AI agent for correction before placing it in the input field. The agent fixes grammar, punctuation, and common transcription errors — producing a cleaner result than raw speech-to-text alone.
+
+This correction happens automatically in every voice input location: the chat input bar, the Add Memory sheet, and the Task creation form.
+
+### Disabling AI correction
+
+If you prefer to use the raw transcript without AI processing — for example when the agent is slow to respond or you want full control over the text:
+
+1. Open **Settings** (gear icon)
+2. Scroll to the **Speech to Text** section
+3. Toggle **AI Correction** off
+
+When AI correction is off, the raw speech-to-text transcript is placed directly in the input field. You can still edit it before sending.
+
+<Tip>
+  Disabling AI correction also means voice input works without a connected agent — the transcript comes entirely from iOS's on-device speech recognition.
+</Tip>
+
 ## Selecting a voice language
 
-The voice recognition language is independent of the app's display language. Set it in **Settings → Voice Language**.
+The voice recognition language is independent of the app's display language. Set it in **Settings → Speech to Text → Voice Language**.
 
 The picker shows all languages supported by iOS speech recognition on your device. Each language appears as a single entry — regional variants (e.g. different Spanish dialects) are handled automatically; no country selection is needed. The list varies by iOS version and device model — newer devices and iOS versions support more languages.
 
 **To change the voice language:**
 
 1. Open **Settings** (gear icon on the home screen)
-2. Tap **Voice Language**
-3. Select your language from the list
+2. Scroll to the **Speech to Text** section
+3. Tap **Voice Language**
+4. Select your language from the list
 
 The selected language is applied immediately to all future recordings in both the chat and the Add Memory sheet.
 
@@ -73,11 +94,11 @@ Speech recognition works offline on iOS 17+ for supported languages. On devices 
 Check that both Microphone and Speech Recognition permissions are granted in iOS Settings → Aptove.
 
 **Wrong language is recognised**
-Go to Settings → Voice Language and select the correct language. The picker shows one entry per language — the app automatically uses the best regional model for that language.
+Go to Settings → Speech to Text → Voice Language and select the correct language. The picker shows one entry per language — the app automatically uses the best regional model for that language.
 
 **Language not in the list**
 The list is limited to languages iOS supports on your specific device. If a language is missing, it is not available for on-device speech recognition on your iOS version.
 
 <Warning>
-  The microphone button built into the iOS system keyboard uses Apple's standard dictation and does **not** apply Aptove's AI transcript correction. To get AI-corrected dictation, use the **mic button inside the Aptove input bar** (chat) or the **mic button below the text field** (Add Memory, Tasks) instead.
+  The microphone button built into the iOS system keyboard uses Apple's standard dictation and does **not** apply Aptove's AI transcript correction (even when the AI Correction toggle is enabled). To get AI-corrected dictation, use the **mic button inside the Aptove input bar** (chat) or the **mic button below the text field** (Add Memory, Tasks) instead.
 </Warning>
