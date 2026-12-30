@@ -1,0 +1,91 @@
+---
+title: "Mac Catalyst Text-to-Speech"
+description: "How Aptove works around a Mac Catalyst bug where Enhanced and Premium TTS voices produce no audio."
+---
+
+## The Problem
+
+When running Aptove as a Mac Catalyst app (iPad app on Mac), Apple's `AVSpeechSynthesizer` has a known sandbox limitation: **Enhanced and Premium voices silently produce no audio**. The synthesis call succeeds without error, but nothing is heard. Only the low-quality Default voices work.
+
+This affects all Mac Catalyst apps that use `AVSpeechSynthesizer` — it is not specific to Aptove. The root cause is that Mac Catalyst runs iOS code inside a translation layer with restricted access to the macOS audio subsystem. `AVSpeechSynthesizer` cannot reach the higher-quality voice data that macOS makes available to native AppKit apps.
+
+| Voice quality | iOS (iPhone/iPad) | Mac Catalyst (without fix) | Mac Catalyst (with fix) |
+|--------------|-------------------|---------------------------|------------------------|
+| Default | Works | Works | Works |
+| Enhanced | Works | Silent | Works |
+| Premium | Works | Silent | Works |
+
+## The Solution
+
+Aptove ships an embedded macOS bundle plugin (`AppKitSpeech.bundle`) that wraps `NSSpeechSynthesizer` — the native macOS speech API. This API runs outside the Catalyst translation layer and has full access to all downloaded system voices, including Enhanced and Premium quality.
+
+On app launch, `SpeechSynthesisManager` detects the Mac Catalyst environment and attempts to load the plugin. If successful, all TTS is routed through `NSSpeechSynthesizer` instead of `AVSpeechSynthesizer`.
+
+### How it works
+
+```
+App starts on Mac Catalyst
+  → SpeechSynthesisManager.init()
+  → Detects #if targetEnvironment(macCatalyst)
+  → Loads AppKitSpeech.bundle from Bundle.main.builtInPlugInsURL
+  → Verifies principal class responds to required selectors
+  → Routes all speak()/stop() calls through the bridge
+```
+
+The plugin is a standard macOS `.bundle` target embedded in the app's `PlugIns/` directory. It is always included in the app binary (a few KB) but only loaded on Mac Catalyst. On iPhone and iPad, the bundle is never touched.
+
+### Cross-bundle communication
+
+Swift protocol conformance cannot cross dynamic bundle boundaries — even `@objc` protocols fail `as?` casts when the conforming class is in a different bundle. Aptove uses pure Objective-C runtime dispatch instead:
+
+| Operation | Mechanism |
+|-----------|-----------|
+| Verify methods exist | `instance.responds(to: selector)` |
+| Call `speak(_:voiceIdentifier:)` | `NSObject.perform(_:with:with:)` |
+| Call `stop()` | `NSObject.perform(_:)` |
+| Set properties (`language`, `finishedCallback`) | `setValue(_:forKey:)` (KVC) |
+| List available voices | Class-level `perform(selector, with:)` returning `[[String: String]]` |
+
+This is an intentional design constraint of Apple's dynamic bundle loading, not an Aptove-specific limitation.
+
+## Voice Picker
+
+The voice picker in **Settings > Voice** automatically uses the correct voice source:
+
+| Platform | Voice source | API |
+|----------|-------------|-----|
+| iPhone / iPad | `AVSpeechSynthesisVoice.speechVoices()` | AVFoundation |
+| Mac (Catalyst) | `NSSpeechSynthesizer.availableVoices` | AppKit (via bundle) |
+
+Voice identifiers are compatible across both APIs — they share the same `com.apple.voice.{quality}.{locale}.{name}` format. A voice selected on one platform works on the other without migration.
+
+## Turn-Taking in Hands-Free Mode
+
+In [hands-free mode](/mobile-app/hands-free), the app waits for the AI's response to finish speaking before reopening the microphone for the next turn. The microphone is never active while TTS is playing — this prevents the speech recognizer from picking up the AI's own voice and interpreting it as user input.
+
+This is an intentional design constraint. `AVSpeechSynthesizer` and `SFSpeechRecognizer` share the same `AVAudioSession`. When both run simultaneously with `.playAndRecord`, the TTS audio output can feed back into the speech recognizer's audio input internally — regardless of whether headphones are connected. No amount of acoustic echo cancellation or text-based filtering can reliably prevent this, because the recognizer receives a perfect digital copy of the TTS audio, not a degraded acoustic signal.
+
+## Fallback Behaviour
+
+If the AppKit bundle fails to load for any reason (missing bundle, incompatible macOS version, corrupted plugin), Aptove falls back to `AVSpeechSynthesizer` automatically. A warning is logged but no error is shown to the user.
+
+In fallback mode:
+- **Default voices** work normally
+- **Enhanced and Premium voices** may be silent (the original Mac Catalyst bug)
+- The voice picker shows `AVSpeechSynthesisVoice` voices instead of `NSSpeechSynthesizer` voices
+- Hands-free turn-taking works the same (mic opens after TTS finishes)
+
+<Note>
+  On iPhone and iPad, `AVSpeechSynthesizer` is always used — the AppKit bundle is never loaded. All voice quality tiers work correctly on iOS.
+</Note>
+
+## Troubleshooting
+
+**Enhanced/Premium voice is silent on Mac**
+Check the Console logs filtered by `handsFree` or `[AppKitSpeech]`. If you see `"TTS: Failed to load AppKitSpeech.bundle"`, the plugin did not load and the app fell back to `AVSpeechSynthesizer`. Try reinstalling the app.
+
+**Voice picker shows different voices on Mac vs iPhone**
+This is expected — Mac uses `NSSpeechSynthesizer` voices and iPhone uses `AVSpeechSynthesisVoice` voices. The available voices depend on what is installed on each platform. Download additional voices via System Settings > Accessibility > Spoken Content.
+
+**Hands-free mode does not support interrupting the AI mid-sentence**
+The microphone only opens after TTS finishes speaking. This prevents the speech recognizer from picking up the AI's voice as user input. See [Turn-Taking in Hands-Free Mode](#turn-taking-in-hands-free-mode) above.

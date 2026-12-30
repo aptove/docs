@@ -1,0 +1,150 @@
+---
+title: "Hands-Free Mode"
+description: "Have a continuous voice conversation with your AI agent — speak, listen to the response, and repeat — even while your phone is locked."
+---
+
+## Overview
+
+Hands-free mode turns Aptove into a continuous voice conversation loop. You speak a message, the agent responds, the response is read aloud, and the microphone reopens automatically for the next turn — no tapping required.
+
+The conversation continues while your phone is locked or the app is in the background, making it ideal for:
+
+- Driving or walking
+- Cooking or working with your hands
+- Using AirPods or Bluetooth headphones without looking at the screen
+
+Hands-free mode combines [Voice Input](/mobile-app/voice-input) (speech-to-text) and [Text-to-Speech](/mobile-app/speech) into a single automated loop.
+
+## Starting a session
+
+<Steps>
+  <Step title="Open a chat">
+    Tap an agent on the home screen to open the chat view.
+  </Step>
+  <Step title="Tap the headphones icon">
+    On **iPhone**, tap the headphones icon in the chat header bar (top-right).
+
+    On **iPad** and **Mac**, tap the headphones icon in the sidebar header, next to the agent avatar.
+  </Step>
+  <Step title="Start talking">
+    The app begins listening immediately. A status banner appears below the header showing the current state.
+  </Step>
+</Steps>
+
+The headphones icon turns **green** while a hands-free session is active.
+
+## Conversation loop
+
+Each turn follows this sequence:
+
+| Step | Banner status | What happens |
+|------|--------------|--------------|
+| 1. Listen | Listening... | Microphone is active; speech recognition runs in real-time |
+| 2. Process | Converting speech to text... | Speech recognition finalises the transcript |
+| 3. Correct *(optional)* | Processing speech... | AI correction improves the transcript (if enabled in Settings) |
+| 4. Send | Waiting for response... | The message is sent to the agent |
+| 5. Speak | Speaking... | The agent's response is read aloud via text-to-speech |
+| 6. Repeat | — | The microphone reopens and the loop continues from step 1 |
+
+The loop repeats until you stop the session. A turn counter in the banner tracks how many exchanges have completed.
+
+### Silence detection
+
+You don't need to tap a button to indicate you've finished speaking. The app detects a pause in your speech (approximately 2 seconds of silence after you start talking) and automatically stops recording and processes the transcript.
+
+### Turn-taking
+
+The app waits for the AI's response to finish speaking before reopening the microphone for your next turn. The microphone is never active while TTS is playing — this prevents the speech recognizer from picking up the AI's own voice and interpreting it as your speech.
+
+For long responses, the AI speaks sentence by sentence as text streams in. Once all sentences have been spoken, the microphone reopens automatically and you can speak your next message.
+
+## Status banner
+
+While hands-free is active, a banner appears between the chat header and the message list. It shows:
+
+- **State indicator** — a pulsing green dot (listening), spinner (processing/sending), pulsing blue dot (speaking), or pause/error icon
+- **State label** — the current step in plain text
+- **Turn count** — number of completed exchanges
+- **Stop button** — a red stop icon to end the session
+
+The normal chat input bar is hidden during hands-free mode since all input comes from voice.
+
+## Stopping a session
+
+You can stop hands-free mode in several ways:
+
+- Tap the **red stop button** in the status banner
+- Tap the **headphones icon** again in the header or sidebar
+- Navigate away from the chat view
+
+The app restores normal chat input and deactivates the persistent audio session.
+
+## Lock screen controls
+
+When hands-free mode is active, Aptove appears on the iOS lock screen and in Control Centre as a "Now Playing" item. This lets you control the session without unlocking your phone:
+
+| Control | Action |
+|---------|--------|
+| **Pause** | Pauses the session — stops recording and TTS |
+| **Play** | Resumes the session — starts listening again |
+| **Stop** | Ends the hands-free session entirely |
+
+The lock screen shows the agent's name as the title and the current state (Listening, Speaking, etc.) as the subtitle.
+
+<Note>
+  AirPods and other Bluetooth headphones can use their play/pause button to pause and resume the session.
+</Note>
+
+## Background behaviour
+
+Normally, Aptove disconnects all agents when the app enters the background. During hands-free mode, the app keeps the connection alive using a persistent audio session (`UIBackgroundModes: audio`). This allows the conversation to continue while:
+
+- The phone is locked
+- Another app is in the foreground
+- The screen is off
+
+When you stop the hands-free session, normal background behaviour resumes — the app will disconnect agents when backgrounded.
+
+## Interruptions
+
+Hands-free mode handles audio interruptions automatically:
+
+| Event | Behaviour |
+|-------|-----------|
+| Phone call | Session pauses; resumes after the call if iOS allows it |
+| Headphone disconnect | Session pauses (prevents audio playing on speaker unexpectedly) |
+| Siri activation | Session pauses; resumes after Siri dismisses |
+| Non-resumable interruption | Session stops entirely |
+
+## AI correction in hands-free
+
+If **AI Correction** is enabled in Settings (see [Voice Input — AI correction](/mobile-app/voice-input#ai-correction)), each transcript is sent through the AI correction step before being sent as a message. The banner shows "Processing speech..." during this step.
+
+If AI correction is disabled, the raw speech-to-text transcript is sent directly — skipping the correction step for faster turn times.
+
+## Requirements
+
+- **Text-to-Speech** does not need to be separately enabled in Settings — hands-free mode always speaks responses aloud regardless of the Read Aloud toggle
+- Both **Microphone** and **Speech Recognition** permissions must be granted
+- Works on iPhone, iPad, and Mac Catalyst
+
+<Tip>
+  For the best voice quality, download an Enhanced or Premium TTS voice for your language (see [Text-to-Speech — Downloading better voices](/mobile-app/speech#downloading-better-voices)). The default system voice works but sounds more robotic.
+</Tip>
+
+## Troubleshooting
+
+**Headphones icon not visible**
+Make sure you are inside a chat view (not the agent list). On iPad/Mac, the icon is in the sidebar header next to the agent avatar.
+
+**Session stops when phone locks**
+Check that the app has the `audio` background mode enabled. If the session was stopped by an interruption (phone call, Siri), it may not resume automatically — tap the headphones icon to start a new session.
+
+**Agent response not spoken**
+Check the Console logs filtered by the `handsFree` category. The TTS engine requires a valid voice for the selected language — if no voice is found, speech may fail silently. Try selecting a specific voice in **Settings → Voice**.
+
+**Stuck in "Listening" state**
+This can happen if speech recognition times out without detecting any speech. The app automatically restarts recognition after a timeout. If it persists, stop and restart the session.
+
+**Transcript is empty despite speaking**
+If the final speech recognition result is empty, the app falls back to the last partial transcript that was recognised. If the environment is too noisy for any recognition, the app skips the empty result and starts listening again.
